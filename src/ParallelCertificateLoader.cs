@@ -6,6 +6,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // See the LICENSE file in the project root for more information.
 
+using Azure;
 using Azure.Security.KeyVault.Certificates;
 using Azure.Security.KeyVault.Secrets;
 using System;
@@ -22,10 +23,16 @@ public class ParallelCertificateLoader : IDisposable
     private readonly SecretClient _secretClient;
     private readonly SemaphoreSlim _semaphore;
     private readonly List<Task<(KeyVaultCertificateWithPolicy,KeyVaultSecret)>> _tasks;
+    private readonly bool _skipMissingCertificates;
 
-    public ParallelCertificateLoader(CertificateClient client,SecretClient secretClient)
+    /// <param name="skipMissingCertificates">
+    /// When <c>true</c>, a certificate or secret that is not found (HTTP 404), for example deleted after it was listed,
+    /// yields a <c>(null, null)</c> entry instead of faulting the whole load.
+    /// </param>
+    public ParallelCertificateLoader(CertificateClient client,SecretClient secretClient, bool skipMissingCertificates = false)
     {
         _client = client;
+        _skipMissingCertificates = skipMissingCertificates;
         _secretClient = secretClient;
         _semaphore = new SemaphoreSlim(ParallelismLevel, ParallelismLevel);
         _tasks = new List<Task<(KeyVaultCertificateWithPolicy,KeyVaultSecret)>>();
@@ -54,7 +61,10 @@ public class ParallelCertificateLoader : IDisposable
                 return (keyVaultCertificateWithPolicy.Value, null);
             }
         }
-
+        catch (RequestFailedException ex) when (_skipMissingCertificates && ex.Status == 404)
+        {
+            return (null, null);
+        }
         finally
         {
             _semaphore.Release();
@@ -69,5 +79,6 @@ public class ParallelCertificateLoader : IDisposable
     public void Dispose()
     {
         _semaphore?.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

@@ -154,9 +154,84 @@ public class AzureKvCertificatesConfigurationProvider : ConfigurationProvider, I
 
     private async Task LoadAsync()
     {
-        using var certificateLoader = new ParallelCertificateLoader(_certificateClient, _secretClient);
+        using var certificateLoader = new ParallelCertificateLoader(_certificateClient, _secretClient, skipMissingCertificates: true);
         var newLoadedCertificates = new Dictionary<string, LoadedCertificate>();
-        var oldLoadedCertificates = Interlocked.Exchange(ref _loadedCertificates, null);
+        var previousLoadedCertificates = Volatile.Read(ref _loadedCertificates);
+        // Work on a copy so a failed load leaves the previously loaded certificates intact.
+        var oldLoadedCertificates = previousLoadedCertificates != null
+            ? new Dictionary<string, LoadedCertificate>(previousLoadedCertificates)
+            : null;
+
+        try
+        {
+            await QueueCertificatesToLoadAsync(certificateLoader, newLoadedCertificates, oldLoadedCertificates).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Let the already started requests finish before the loader is disposed, and observe their exceptions.
+            try
+            {
+                await certificateLoader.WaitForAllSecrets().ConfigureAwait(false);
+            }
+            catch
+            {
+                // Ignore, the original exception is rethrown.
+            }
+            throw;
+        }
+
+        // Certificates deleted between listing and reading come back with a null secret and are skipped.
+        var loadedCertificates = (await certificateLoader.WaitForAllSecrets().ConfigureAwait(false))
+            .Where(c => c.Item1 != null && c.Item2 != null)
+            .ToArray();
+
+        foreach (var (keyVaultCertificateWithPolicy, keyVaultSecret) in loadedCertificates)
+        {
+            string configName = keyVaultSecret.Name;
+
+            if (!_fullLoad)
+            {
+                if (_uploadAndMapKeys.Keys.Contains(configName))
+                {
+                    configName = _uploadAndMapKeys[configName];
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(_configurationSectionPrefix))
+            {
+                configName = _configurationSectionPrefix + ConfigurationPath.KeyDelimiter + configName;
+            }
+
+            newLoadedCertificates[keyVaultSecret.Name] =
+                 new LoadedCertificate
+                 {
+                     Key = _keyVaultSecretNameEncoder(configName),
+                     KeyVaultCertificateWithPolicy = keyVaultCertificateWithPolicy,
+                     KeyVaultSecret = keyVaultSecret,
+                     Updated = keyVaultSecret.Properties.UpdatedOn
+                 };
+        }
+
+        _loadedCertificates = newLoadedCertificates;
+
+        // Reload is needed if we are loading secrets that were not loaded before or
+        // secret that was loaded previously is not available anymore
+        if (loadedCertificates.Any() || oldLoadedCertificates?.Any() == true)
+        {
+            SetData(_loadedCertificates, fireToken: previousLoadedCertificates != null);
+        }
+
+        // schedule a polling task only if none exists and a valid delay is specified
+        if (_pollingTask == null && _reloadInterval != null)
+        {
+            _pollingTask = PollForSecretChangesAsync();
+        }
+    }
+
+    private async Task QueueCertificatesToLoadAsync(ParallelCertificateLoader certificateLoader,
+        Dictionary<string, LoadedCertificate> newLoadedCertificates,
+        Dictionary<string, LoadedCertificate> oldLoadedCertificates)
+    {
         if (_fullLoad)
         {
             AsyncPageable<CertificateProperties> secretPages = _certificateClient.GetPropertiesOfCertificatesAsync();
@@ -174,7 +249,7 @@ public class AzureKvCertificatesConfigurationProvider : ConfigurationProvider, I
             foreach (var key in _uploadKeyList)
             {
                 AsyncPageable<CertificateProperties> certificateProperties = _certificateClient.GetPropertiesOfCertificateVersionsAsync(key);
-                var certificateList = await certificateProperties.ToListAsync();
+                var certificateList = await certificateProperties.ToListAsync().ConfigureAwait(false);
                 var certificate = certificateList.OrderByDescending(s => s.UpdatedOn).FirstOrDefault(w => w.Enabled.GetValueOrDefault());
                 if (certificate != null)
                 {
@@ -185,61 +260,13 @@ public class AzureKvCertificatesConfigurationProvider : ConfigurationProvider, I
             foreach (var keyValue in _uploadAndMapKeys)
             {
                 AsyncPageable<CertificateProperties> certificateProperties = _certificateClient.GetPropertiesOfCertificateVersionsAsync(keyValue.Key);
-                var certificateList = await certificateProperties.ToListAsync();
+                var certificateList = await certificateProperties.ToListAsync().ConfigureAwait(false);
                 var certificate = certificateList.OrderByDescending(s => s.UpdatedOn).FirstOrDefault(w => w.Enabled.GetValueOrDefault());
                 if (certificate != null)
                 {
                     VerifyCertificateToLoad(certificateLoader, newLoadedCertificates, oldLoadedCertificates, certificate);
                 }
             }
-        }
-
-        var loadedCertificates = await certificateLoader.WaitForAllSecrets().ConfigureAwait(false);
-
-        foreach (var (keyVaultCertificateWithPolicy, keyVaultSecret) in loadedCertificates)
-        {
-            if (keyVaultSecret == null)
-            {
-                continue;
-            }
-            string configName = keyVaultSecret.Name;
-
-            if (!_fullLoad)
-            {
-                if (_uploadAndMapKeys.Keys.Contains(configName))
-                {
-                    configName = _uploadAndMapKeys[configName];
-                }
-            }
-
-            if (!string.IsNullOrWhiteSpace(_configurationSectionPrefix))
-            {
-                configName = _configurationSectionPrefix + ConfigurationPath.KeyDelimiter + configName;
-            }
-
-            newLoadedCertificates.Add(keyVaultSecret.Name,
-                 new LoadedCertificate
-                 {
-                     Key = _keyVaultSecretNameEncoder(configName),
-                     KeyVaultCertificateWithPolicy = keyVaultCertificateWithPolicy,
-                     KeyVaultSecret = keyVaultSecret,
-                     Updated = keyVaultSecret.Properties.UpdatedOn
-                 });
-        }
-
-        _loadedCertificates = newLoadedCertificates;
-
-        // Reload is needed if we are loading secrets that were not loaded before or
-        // secret that was loaded previously is not available anymore
-        if (loadedCertificates.Any() || oldLoadedCertificates?.Any() == true)
-        {
-            SetData(_loadedCertificates, fireToken: oldLoadedCertificates != null);
-        }
-
-        // schedule a polling task only if none exists and a valid delay is specified
-        if (_pollingTask == null && _reloadInterval != null)
-        {
-            _pollingTask = PollForSecretChangesAsync();
         }
     }
 

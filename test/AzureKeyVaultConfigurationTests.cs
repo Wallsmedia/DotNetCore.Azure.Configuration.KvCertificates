@@ -11,13 +11,12 @@ using Azure.Security.KeyVault.Secrets;
 using DotNetCore.Azure.Configuration.KvCertificates.Tests.Helpers;
 using Microsoft.Extensions.Primitives;
 using Moq;
-using NUnit.Framework;
-using NUnit.Framework.Legacy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Xunit;
 
 namespace DotNetCore.Azure.Configuration.KvCertificates.Tests;
 
@@ -26,7 +25,7 @@ public partial class AzureKeyVaultConfigurationTests
     private static TimeSpan NoReloadDelay { get; } = TimeSpan.FromMilliseconds(20);
 
 
-    [Test]
+    [Fact]
     public void LoadsAllSecretsFromVaultIntoSection()
     {
         var client = new Mock<CertificateClient>();
@@ -50,13 +49,13 @@ public partial class AzureKeyVaultConfigurationTests
             provider.Load();
 
             var childKeys = provider.GetChildKeys(Enumerable.Empty<string>(), null).ToArray();
-            ClassicAssert.AreEqual(new[] { "secrets", "secrets" }, childKeys);
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("secrets:Certificate1"));
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("secrets:Certificate2"));
+            Assert.Equal(new[] { "secrets", "secrets" }, childKeys);
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("secrets:Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("secrets:Certificate2"));
         }
     }
 
-    [Test]
+    [Fact]
     public void LoadsAllSecretsFromVaultIntoEncodeSection()
     {
         var client = new Mock<CertificateClient>();
@@ -82,9 +81,9 @@ public partial class AzureKeyVaultConfigurationTests
             provider.Load();
 
             var childKeys = provider.GetChildKeys(Enumerable.Empty<string>(), null).ToArray();
-            ClassicAssert.AreEqual(new[] { "secrets", "secrets" }, childKeys);
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("secrets:Certificate1"));
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("secrets:Certificate2"));
+            Assert.Equal(new[] { "secrets", "secrets" }, childKeys);
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("secrets:Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("secrets:Certificate2"));
         }
     }
 
@@ -98,7 +97,7 @@ public partial class AzureKeyVaultConfigurationTests
         return CertificateModelFactory.KeyVaultCertificateWithPolicy(CertificateProperties);
     }
 
-    [Test]
+    [Fact]
     public void DoesNotLoadFilteredItems()
     {
         var client = new Mock<CertificateClient>();
@@ -124,12 +123,12 @@ public partial class AzureKeyVaultConfigurationTests
 
             // Assert
             var childKeys = provider.GetChildKeys(Enumerable.Empty<string>(), null).ToArray();
-            ClassicAssert.AreEqual(new[] { "Certificate1" }, childKeys);
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal(new[] { "Certificate1" }, childKeys);
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
         }
     }
 
-    [Test]
+    [Fact]
     public void DoesNotLoadFilteredAndRemapItems()
     {
         var client = new Mock<CertificateClient>();
@@ -157,12 +156,12 @@ public partial class AzureKeyVaultConfigurationTests
 
             // Assert
             var childKeys = provider.GetChildKeys(Enumerable.Empty<string>(), null).ToArray();
-            ClassicAssert.AreEqual(new[] { "CertificateMap" }, childKeys);
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("CertificateMap"));
+            Assert.Equal(new[] { "CertificateMap" }, childKeys);
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("CertificateMap"));
         }
     }
 
-    [Test]
+    [Fact]
     public void DoesNotLoadDisabledItems()
     {
         var client = new Mock<CertificateClient>();
@@ -189,14 +188,14 @@ public partial class AzureKeyVaultConfigurationTests
 
             // Assert
             var childKeys = provider.GetChildKeys(Enumerable.Empty<string>(), null).ToArray();
-            ClassicAssert.AreEqual(new[] { "Certificate1" }, childKeys);
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal(new[] { "Certificate1" }, childKeys);
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
             Assert.Throws<InvalidOperationException>(() => provider.Get("Certificate2"));
             Assert.Throws<InvalidOperationException>(() => provider.Get("Certificate3"));
         }
     }
 
-    [Test]
+    [Fact]
     public void SupportsReload()
     {
         var updated = DateTime.Now;
@@ -220,7 +219,7 @@ public partial class AzureKeyVaultConfigurationTests
         {
             provider.Load();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
 
             MockSetupUtils.SetClientMocks(client,
                 secretClient,
@@ -228,11 +227,11 @@ public partial class AzureKeyVaultConfigurationTests
                 ("Certificate1", "Value2", enabled: true, updated: updated.AddSeconds(1)));
 
             provider.Load();
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
         }
     }
 
-    [Test]
+    [Fact]
     public async Task SupportsAutoReload()
     {
         var updated = DateTime.Now;
@@ -265,7 +264,7 @@ public partial class AzureKeyVaultConfigurationTests
 
             provider.Load();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
 
             await provider.Wait();
 
@@ -278,12 +277,12 @@ public partial class AzureKeyVaultConfigurationTests
 
             await provider.Wait();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
-            ClassicAssert.AreEqual(1, numOfTokensFired);
+            Assert.Equal("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal(1, numOfTokensFired);
         }
     }
 
-    [Test]
+    [Fact]
     public async Task DoesntReloadUnchanged()
     {
         var updated = DateTime.Now;
@@ -316,7 +315,7 @@ public partial class AzureKeyVaultConfigurationTests
 
             provider.Load();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
 
             await provider.Wait();
 
@@ -324,12 +323,12 @@ public partial class AzureKeyVaultConfigurationTests
 
             await provider.Wait();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
-            ClassicAssert.AreEqual(0, numOfTokensFired);
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal(0, numOfTokensFired);
         }
     }
 
-    [Test]
+    [Fact]
     public async Task SupportsReloadOnRemove()
     {
         int numOfTokensFired = 0;
@@ -364,7 +363,7 @@ public partial class AzureKeyVaultConfigurationTests
 
             provider.Load();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
 
             await provider.Wait();
 
@@ -379,11 +378,11 @@ public partial class AzureKeyVaultConfigurationTests
             await provider.Wait();
 
             Assert.Throws<InvalidOperationException>(() => provider.Get("Certificate2"));
-            ClassicAssert.AreEqual(1, numOfTokensFired);
+            Assert.Equal(1, numOfTokensFired);
         }
     }
 
-    [Test]
+    [Fact]
     public async Task SupportsReloadOnEnabledChange()
     {
         int numOfTokensFired = 0;
@@ -417,7 +416,7 @@ public partial class AzureKeyVaultConfigurationTests
 
             provider.Load();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate2"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate2"));
 
             await provider.Wait();
 
@@ -432,11 +431,11 @@ public partial class AzureKeyVaultConfigurationTests
             await provider.Wait();
 
             Assert.Throws<InvalidOperationException>(() => provider.Get("Certificate2"));
-            ClassicAssert.AreEqual(1, numOfTokensFired);
+            Assert.Equal(1, numOfTokensFired);
         }
     }
 
-    [Test]
+    [Fact]
     public async Task SupportsReloadOnAdd()
     {
         int numOfTokensFired = 0;
@@ -468,7 +467,7 @@ public partial class AzureKeyVaultConfigurationTests
 
             provider.Load();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
 
             await provider.Wait();
 
@@ -482,13 +481,13 @@ public partial class AzureKeyVaultConfigurationTests
 
             await provider.Wait();
 
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate2"));
-            ClassicAssert.AreEqual(1, numOfTokensFired);
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate2"));
+            Assert.Equal(1, numOfTokensFired);
         }
     }
 
-    [Test]
+    [Fact]
     public void ReplaceDoubleMinusInKeyName()
     {
         var client = new Mock<CertificateClient>();
@@ -512,11 +511,11 @@ public partial class AzureKeyVaultConfigurationTests
             provider.Load();
 
             // Assert
-            ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Section:Certificate1"));
+            Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Section:Certificate1"));
         }
     }
 
-    [Test]
+    [Fact]
     public async Task LoadsSecretsInParallel()
     {
         var tcs = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -554,11 +553,11 @@ public partial class AzureKeyVaultConfigurationTests
         await tcs.Task;
 
         // Assert
-        ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
-        ClassicAssert.AreEqual("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate2"));
+        Assert.Equal("{\"Pkcs12Base64\":\"Value1\",\"PemCertBase64\":null}", provider.Get("Certificate1"));
+        Assert.Equal("{\"Pkcs12Base64\":\"Value2\",\"PemCertBase64\":null}", provider.Get("Certificate2"));
     }
 
-    [Test]
+    [Fact]
     public void LimitsMaxParallelism()
     {
         var expectedCount = 10;
@@ -600,19 +599,19 @@ public partial class AzureKeyVaultConfigurationTests
         // Assert
         for (int i = 0; i < expectedCount; i++)
         {
-            ClassicAssert.AreEqual($"{{\"Pkcs12Base64\":\"{i}\",\"PemCertBase64\":null}}", provider.Get("Certificate" + i));
+            Assert.Equal($"{{\"Pkcs12Base64\":\"{i}\",\"PemCertBase64\":null}}", provider.Get("Certificate" + i));
         }
 
-        ClassicAssert.LessOrEqual(maxParallel, 32);
+        Assert.True(maxParallel <= 32);
     }
 
-    [Test]
+    [Fact]
     public void ConstructorThrowsForNullManager()
     {
         Assert.Throws<ArgumentNullException>(() => new AzureKvCertificatesConfigurationProvider(null, null, null));
     }
 
-    [Test]
+    [Fact]
     public void ConstructorThrowsForNullValueOfClient()
     {
         var client = new Mock<CertificateClient>();
@@ -624,7 +623,7 @@ public partial class AzureKeyVaultConfigurationTests
         Assert.Throws<ArgumentNullException>(() => new AzureKvCertificatesConfigurationProvider(client.Object, secretClient.Object, options));
     }
 
-    [Test]
+    [Fact]
     public void ConstructorThrowsForNullValueOfKeyVaultCertificateWithPolicyNameEncoder()
     {
         var client = new Mock<CertificateClient>();
@@ -640,7 +639,7 @@ public partial class AzureKeyVaultConfigurationTests
         Assert.Throws<ArgumentNullException>(() => new AzureKvCertificatesConfigurationProvider(client.Object, secretClient.Object, options));
     }
 
-    [Test]
+    [Fact]
     public void ConstructorThrowsForNullValueOfUploadAndMapKeys()
     {
         var client = new Mock<CertificateClient>();

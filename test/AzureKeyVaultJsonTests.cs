@@ -1,4 +1,4 @@
-﻿//   \\      /\  /\\
+//   \\      /\  /\\
 //  o \\ \  //\\// \\
 //  |  \//\//       \\
 // Copyright (c) i-Wallsmedia 2025 Alex & Artem Paskhin All rights reserved.
@@ -6,198 +6,150 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // See the LICENSE file in the project root for more information.
 
-using Azure;
-using Azure.Identity;
 using Azure.Security.KeyVault.Certificates;
 using Azure.Security.KeyVault.Secrets;
+using DotNetCore.Azure.Configuration.KvCertificates.Tests.Helpers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
-using NUnit.Framework;
-using NUnit.Framework.Legacy;
+using Moq;
 using System;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO;
-using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Threading.Tasks;
+using Xunit;
+
+// The mocks are set up for the default cancellation token, so the calls must not pass the test one.
+#pragma warning disable xUnit1051
 
 namespace DotNetCore.Azure.Configuration.KvCertificates.Tests;
 
-
+/// <summary>
+/// Runs the certificate flows against mocked Key Vault clients, so no network or Azure login is needed.
+/// </summary>
 public class AzureKeyVaultJsonTests
 {
+    private const string VaultUrl = "https://test.vault.azure.net/";
+    private const string NamePfx = "test-jwt-pfx";
+    private const string NamePem = "test-jwt-pem";
 
-    /// <summary>
-    /// (!!!) There're examples 
-    /// </summary>
-    string KeyVaultUrl = "https://mps-dev-microsevices.vault.azure.net/";
-    string name_pfx = "dev-jwt-microservices-pfx";
-    string name_pem = "dev-jwt-microservices-pem";
-
-
-    [Test]
+    [Fact]
     public void CertificateProviderJwtSmokeTestPfx()
     {
         // Arrange
-        var credential = new AzureCliCredential();
-        var valtUri = new Uri(KeyVaultUrl);
-        var options = new AzureKvCertificatesConfigurationOptions
-        {
-            VaultUri = valtUri,
-            Credential = credential,
-            VaultCertificates = { name_pfx }
-        };
-
-        var source = new AzureKvCertificatesConfigurationSource(options);
-
-        ConfigurationBuilder configurationBuilder = new ConfigurationBuilder();
-        configurationBuilder.Add(source);
-
-        var configuration = configurationBuilder.Build();
+        using var certificate = TestCertificateFactory.CreateSelfSigned();
+        using var configuration = BuildConfiguration(NamePfx, TestCertificateFactory.ToPfxBase64(certificate), CertificateContentType.Pkcs12, certificate.RawData);
 
         // Act
-        var crt = configuration[AzureKvCertificatesConfigurationOptions.DefaultConfigurationSectionPrefix + ":" + name_pfx];
-        var container = configuration.GetSection(AzureKvCertificatesConfigurationOptions.DefaultConfigurationSectionPrefix + ":" + name_pfx)
-            .Get<KvCertificateConfigContainer>();
+        var section = AzureKvCertificatesConfigurationOptions.DefaultConfigurationSectionPrefix + ":" + NamePfx;
+        var crt = configuration[section];
+        var container = configuration.GetSection(section).Get<KvCertificateConfigContainer>();
 
         // Assert
-        ClassicAssert.NotNull(crt);
-        ClassicAssert.NotNull(container);
-
-        var x509Cert = container.X509Certificate2;
-
-        var token = CreateTestJwtTokenWithX509SigningCredentials(x509Cert);
-
-        var clms = ValidateTokenWithX509SecurityToken(x509Cert, token);
-
-        RSA RsaPb = x509Cert.GetRSAPublicKey();
-        RSA RsaPr = x509Cert.GetRSAPrivateKey();
-
-        string textToBeEncrypted = "Hello World";
-        byte[] bytesToBeEncrypted = Encoding.UTF8.GetBytes(textToBeEncrypted);
-        byte[] encryptedBytes = RsaPb.Encrypt(bytesToBeEncrypted, RSAEncryptionPadding.OaepSHA256);
-
-        byte[] decryptedBytes = RsaPr.Decrypt(encryptedBytes, RSAEncryptionPadding.OaepSHA256);
-        string result = Encoding.UTF8.GetString(decryptedBytes);
-
-
-        ClassicAssert.NotNull(clms);
-        ClassicAssert.AreEqual(textToBeEncrypted, result);
-
+        Assert.NotNull(crt);
+        Assert.NotNull(container);
+        Assert.Equal(certificate.Thumbprint, container.X509Certificate2?.Thumbprint);
+        AssertCanSignAndEncrypt(container.X509Certificate2);
     }
 
-    [Test]
+    [Fact]
     public void CertificateProviderJwtSmokeTestPem()
     {
         // Arrange
-        var credential = new AzureCliCredential();
-        var valtUri = new Uri(KeyVaultUrl);
-        var options = new AzureKvCertificatesConfigurationOptions
-        {
-            VaultUri = valtUri,
-            Credential = credential,
-            VaultCertificates = { name_pem }
-        };
-
-        var source = new AzureKvCertificatesConfigurationSource(options);
-        ConfigurationBuilder configurationBuilder = new ConfigurationBuilder();
-        configurationBuilder.Add(source);
-
-        var configuration = configurationBuilder.Build();
+        using var certificate = TestCertificateFactory.CreateSelfSigned();
+        using var configuration = BuildConfiguration(NamePem, TestCertificateFactory.ToPem(certificate), CertificateContentType.Pem, certificate.RawData);
 
         // Act
-        var crt = configuration[AzureKvCertificatesConfigurationOptions.DefaultConfigurationSectionPrefix + ":" + name_pem];
-        var container = configuration.GetSection(AzureKvCertificatesConfigurationOptions.DefaultConfigurationSectionPrefix + ":" + name_pem)
-            .Get<KvCertificateConfigContainer>();
+        var section = AzureKvCertificatesConfigurationOptions.DefaultConfigurationSectionPrefix + ":" + NamePem;
+        var crt = configuration[section];
+        var container = configuration.GetSection(section).Get<KvCertificateConfigContainer>();
 
         // Assert
-        ClassicAssert.NotNull(crt);
-        ClassicAssert.NotNull(container);
-
-        var x509Cert = container.X509Certificate2;
-
-        var token = CreateTestJwtTokenWithX509SigningCredentials(x509Cert);
-
-        var clms = ValidateTokenWithX509SecurityToken(x509Cert, token);
-
-        RSA RsaPb = x509Cert.GetRSAPublicKey();
-        RSA RsaPr = x509Cert.GetRSAPrivateKey();
-
-        string textToBeEncrypted = "Hello World";
-        byte[] bytesToBeEncrypted = Encoding.UTF8.GetBytes(textToBeEncrypted);
-        byte[] encryptedBytes = RsaPb.Encrypt(bytesToBeEncrypted, RSAEncryptionPadding.OaepSHA256);
-
-        byte[] decryptedBytes = RsaPr.Decrypt(encryptedBytes, RSAEncryptionPadding.OaepSHA256);
-        string result = Encoding.UTF8.GetString(decryptedBytes);
-
-
-        ClassicAssert.NotNull(clms);
-        ClassicAssert.AreEqual(textToBeEncrypted, result);
+        Assert.NotNull(crt);
+        Assert.NotNull(container);
+        Assert.Equal(certificate.Thumbprint, container.X509Certificate2?.Thumbprint);
+        AssertCanSignAndEncrypt(container.X509Certificate2);
     }
 
-    [Test]
-    public void CertificateJwtSingVerificationSmokeTestPfx()
+    [Fact]
+    public async Task CertificateJwtSingVerificationSmokeTestPfx()
     {
-
         // Arrange
-
-        var credential = new AzureCliCredential();
-        var client = new CertificateClient(vaultUri: new Uri(KeyVaultUrl), credential);
-        var secretClient = new SecretClient(vaultUri: new Uri(KeyVaultUrl), credential);
-
+        using var certificate = TestCertificateFactory.CreateSelfSigned();
+        var client = new Mock<CertificateClient>();
+        var secretClient = new Mock<SecretClient>();
+        MockSetupUtils.SetCertificateMocks(client, secretClient, NamePfx, TestCertificateFactory.ToPfxBase64(certificate), CertificateContentType.Pkcs12, certificate.RawData);
 
         // Act
+        KeyVaultCertificateWithPolicy keyVaultCertificate = (await client.Object.GetCertificateAsync(NamePfx)).Value;
+        var certName = keyVaultCertificate.Id.LocalPath.Split("/", StringSplitOptions.RemoveEmptyEntries)[1];
 
-        Pageable<CertificateProperties> certificateProperties = client.GetPropertiesOfCertificateVersions(name_pfx);
-        CertificateProperties certificateProperty = certificateProperties.OrderByDescending(s => s.UpdatedOn).FirstOrDefault(w => w.Enabled.GetValueOrDefault());
-
-        KeyVaultCertificateWithPolicy certificate = client.GetCertificate(name_pfx);
-        var certName = certificate.Id.LocalPath.Split("/", StringSplitOptions.RemoveEmptyEntries)[1];
-
-        Response<KeyVaultSecret> keyVaultSecretResp = secretClient.GetSecret(certName);
-        KeyVaultSecret secret = keyVaultSecretResp.Value;
-
+        KeyVaultSecret secret = (await secretClient.Object.GetSecretAsync(certName)).Value;
         string value = secret.Value;
-
-
-        X509Certificate2 x509Cert = null;
 
         if (string.IsNullOrEmpty(value))
         {
-            throw new InvalidDataException($"Secret {certificate.SecretId} contains no value");
+            throw new InvalidDataException($"Secret {keyVaultCertificate.SecretId} contains no value");
         }
 
-        if (secret.Properties.ContentType is null || secret.Properties.ContentType == CertificateContentType.Pkcs12)
+        Assert.True(secret.Properties.ContentType is null || secret.Properties.ContentType == CertificateContentType.Pkcs12);
+        using var x509Cert = X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(value), null);
+
+        // Assert
+        Assert.Equal(certificate.Thumbprint, x509Cert.Thumbprint);
+        AssertCanSignAndEncrypt(x509Cert);
+    }
+
+    private static ConfigurationRoot BuildConfiguration(string name, string secretValue, CertificateContentType contentType, byte[] cer)
+    {
+        var client = new Mock<CertificateClient>();
+        var secretClient = new Mock<SecretClient>();
+        MockSetupUtils.SetCertificateMocks(client, secretClient, name, secretValue, contentType, cer);
+
+        var options = new AzureKvCertificatesConfigurationOptions
         {
+            VaultUri = new Uri(VaultUrl),
+            VaultCertificates = { name }
+        };
 
-            byte[] rawData = Convert.FromBase64String(value);
-            x509Cert = X509CertificateLoader.LoadPkcs12(rawData, null);
-        }
-        else if (secret.Properties.ContentType == CertificateContentType.Pem)
-        {
-        }
+        var provider = new AzureKvCertificatesConfigurationProvider(client.Object, secretClient.Object, options);
+        return (ConfigurationRoot)new ConfigurationBuilder().Add(new ProviderSource(provider)).Build();
+    }
 
+    private static void AssertCanSignAndEncrypt(X509Certificate2 x509Cert)
+    {
+        Assert.NotNull(x509Cert);
 
         var token = CreateTestJwtTokenWithX509SigningCredentials(x509Cert);
+        var (principal, _) = ValidateTokenWithX509SecurityToken(x509Cert, token);
+        Assert.NotNull(principal);
 
-        var clms = ValidateTokenWithX509SecurityToken(x509Cert, token);
-
-        RSA RsaPb = x509Cert.GetRSAPublicKey();
-        RSA RsaPr = x509Cert.GetRSAPrivateKey();
+        using RSA rsaPublic = x509Cert.GetRSAPublicKey();
+        using RSA rsaPrivate = x509Cert.GetRSAPrivateKey();
 
         string textToBeEncrypted = "Hello World";
-        byte[] bytesToBeEncrypted = Encoding.UTF8.GetBytes(textToBeEncrypted);
-        byte[] encryptedBytes = RsaPb.Encrypt(bytesToBeEncrypted, RSAEncryptionPadding.OaepSHA256);
+        byte[] encryptedBytes = rsaPublic.Encrypt(Encoding.UTF8.GetBytes(textToBeEncrypted), RSAEncryptionPadding.OaepSHA256);
+        byte[] decryptedBytes = rsaPrivate.Decrypt(encryptedBytes, RSAEncryptionPadding.OaepSHA256);
 
-        byte[] decryptedBytes = RsaPr.Decrypt(encryptedBytes, RSAEncryptionPadding.OaepSHA256);
-        string result = Encoding.UTF8.GetString(decryptedBytes);
+        Assert.Equal(textToBeEncrypted, Encoding.UTF8.GetString(decryptedBytes));
+    }
 
+    private sealed class ProviderSource : IConfigurationSource
+    {
+        private readonly IConfigurationProvider _provider;
 
-        ClassicAssert.NotNull(clms);
-        ClassicAssert.AreEqual(textToBeEncrypted, result);
+        public ProviderSource(IConfigurationProvider provider)
+        {
+            _provider = provider;
+        }
 
+        public IConfigurationProvider Build(IConfigurationBuilder builder)
+        {
+            return _provider;
+        }
     }
 
     static string CreateTestJwtTokenWithX509SigningCredentials(X509Certificate2 signingCert)
@@ -227,7 +179,6 @@ public class AzureKeyVaultJsonTests
     public static (ClaimsPrincipal, JwtSecurityToken) ValidateTokenWithX509SecurityToken(X509Certificate2 signingCert, string token)
     {
         JwtSecurityTokenHandler tokenHandler = new JwtSecurityTokenHandler();
-        JwtSecurityToken jwtToken = tokenHandler.ReadJwtToken(token);
         var key = new X509SecurityKey(signingCert);
 
         var validationParameters = new TokenValidationParameters()
@@ -253,5 +204,3 @@ public class AzureKeyVaultJsonTests
         return (null, null);
     }
 }
-
-

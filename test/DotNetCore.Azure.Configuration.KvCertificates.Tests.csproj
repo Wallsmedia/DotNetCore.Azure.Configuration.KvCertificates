@@ -2,6 +2,8 @@
 
 	<PropertyGroup>
 		<TargetFrameworks>$(DotNetCoreAppVersions)</TargetFrameworks>
+		<OutputType>Exe</OutputType>
+		<IsPackable>false</IsPackable>
 	</PropertyGroup>
 
 	<ItemGroup Condition="'$(DisableImplicitFrameworkReferences)' != 'true' And '$(TargetFrameworkIdentifier)' == '.NETCoreApp' And '$(_TargetFrameworkVersionWithoutV)' &gt;= '3.0'">
@@ -9,11 +11,13 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="NUnit" />
-		<PackageReference Include="NUnit3TestAdapter" />
+		<PackageReference Include="xunit.v3" />
+		<PackageReference Include="xunit.runner.visualstudio" />
 		<PackageReference Include="Microsoft.NET.Test.Sdk" />
 		<PackageReference Include="Moq" />
 		<PackageReference Include="System.IdentityModel.Tokens.Jwt" />
+		<!-- Overrides the vulnerable 10.0.2 pulled in transitively by Microsoft.IdentityModel.Tokens. -->
+		<PackageReference Include="Microsoft.Bcl.Cryptography" />
 	</ItemGroup>
 
 	<ItemGroup>

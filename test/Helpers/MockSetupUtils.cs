@@ -74,6 +74,13 @@ public static class MockSetupUtils
            {
                return Response.FromValue(keyVaultSecret, Mock.Of<Response>());
            });
+
+            // SecretClient 4.12+ resolves GetSecretAsync(name) to the overload with the content type parameter.
+            mockSecClient.Setup(client => client.GetSecretAsync(keyVaultSecret.Name, null, null, default))
+           .Returns(async (string name, string version, SecretContentType? contentType, CancellationToken token) =>
+           {
+               return Response.FromValue(keyVaultSecret, Mock.Of<Response>());
+           });
         }
 
         foreach (var keyVaultCertificateWithPolicy in keyVaultCertificateWithPolicies)
@@ -139,5 +146,56 @@ public static class MockSetupUtils
             new Uri("http://azure.com/keyvault/" + name),
             new byte[] { 1, 2, 3, 34, 0 },
             certificatePolicy);
+    }
+
+    /// <summary>
+    /// Mocks a vault that holds a single enabled certificate whose secret carries real certificate material.
+    /// </summary>
+    /// <param name="secretValue">The secret value: base64 PFX for <see cref="CertificateContentType.Pkcs12"/>, PEM text for <see cref="CertificateContentType.Pem"/>.</param>
+    /// <param name="cer">The DER encoded public certificate.</param>
+    public static void SetCertificateMocks(
+        Mock<CertificateClient> mockCrtClient,
+        Mock<SecretClient> mockSecClient,
+        string name,
+        string secretValue,
+        CertificateContentType contentType,
+        byte[] cer)
+    {
+        mockCrtClient.Reset();
+        mockSecClient.Reset();
+
+        var updated = DateTimeOffset.UtcNow;
+        var certificateId = new Uri($"https://test.vault.azure.net/certificates/{name}/v1");
+        var secretId = new Uri($"https://test.vault.azure.net/secrets/{name}/v1");
+
+        var certificateProperties = CertificateModelFactory.CertificateProperties(certificateId, name: name, updatedOn: updated, version: "v1");
+        certificateProperties.Enabled = true;
+
+        var policy = new CertificatePolicy(WellKnownIssuerNames.Self, "CN=Azure SDK") { ContentType = contentType };
+        var certificate = CertificateModelFactory.KeyVaultCertificateWithPolicy(
+            certificateProperties,
+            new Uri($"https://test.vault.azure.net/keys/{name}/v1"),
+            secretId,
+            cer,
+            policy);
+
+        var secretProperties = SecretModelFactory.SecretProperties(secretId, name: name, updatedOn: updated);
+        secretProperties.Enabled = true;
+        secretProperties.ContentType = contentType.ToString();
+        var secret = SecretModelFactory.KeyVaultSecret(secretProperties, secretValue);
+
+        var propertiesList = new List<CertificateProperties> { certificateProperties };
+
+        mockCrtClient.Setup(c => c.GetPropertiesOfCertificatesAsync(false, default))
+            .Returns(() => new MockAsyncPageable<CertificateProperties>(propertiesList));
+        mockCrtClient.Setup(c => c.GetPropertiesOfCertificateVersionsAsync(name, default))
+            .Returns(() => new MockAsyncPageable<CertificateProperties>(propertiesList));
+        mockCrtClient.Setup(c => c.GetCertificateAsync(name, default))
+            .ReturnsAsync(() => Response.FromValue(certificate, Mock.Of<Response>()));
+
+        mockSecClient.Setup(c => c.GetSecretAsync(name, null, default))
+            .ReturnsAsync(() => Response.FromValue(secret, Mock.Of<Response>()));
+        mockSecClient.Setup(c => c.GetSecretAsync(name, null, null, default))
+            .ReturnsAsync(() => Response.FromValue(secret, Mock.Of<Response>()));
     }
 }
